@@ -1,0 +1,1 @@
+-keep class com.sutv.applovin_max_native.** { *; }
