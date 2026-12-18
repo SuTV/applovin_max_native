@@ -45,10 +45,7 @@ import io.flutter.plugin.common.MethodChannel.Result;
 public class ApplovinMaxNativePlugin implements
         FlutterPlugin,
         MethodCallHandler,
-        ActivityAware,
-        MaxAdListener,
-        MaxRewardedAdListener,
-        MaxAdRevenueListener {
+        ActivityAware {
 
     private static final String CHANNEL_NAME = "applovin_max_native";
 
@@ -70,6 +67,7 @@ public class ApplovinMaxNativePlugin implements
 
     private final Map<String, MaxInterstitialAd> interstitials = new HashMap<>(2);
     private final Map<String, MaxRewardedAd> rewardedAds = new HashMap<>(2);
+    private final AdCallbacks adCallbacks = new AdCallbacks();
 
     @Override
     public void onAttachedToEngine(@NonNull FlutterPluginBinding binding) {
@@ -452,8 +450,8 @@ public class ApplovinMaxNativePlugin implements
         MaxInterstitialAd ad = interstitials.get(adUnitId);
         if (ad == null) {
             ad = new MaxInterstitialAd(adUnitId);
-            ad.setListener(this);
-            ad.setRevenueListener(this);
+            ad.setListener(adCallbacks);
+            ad.setRevenueListener(adCallbacks);
             ad.setExtraParameter("disable_auto_retries", "true");
             interstitials.put(adUnitId, ad);
         }
@@ -464,101 +462,106 @@ public class ApplovinMaxNativePlugin implements
         MaxRewardedAd ad = rewardedAds.get(adUnitId);
         if (ad == null) {
             ad = MaxRewardedAd.getInstance(adUnitId);
-            ad.setListener(this);
-            ad.setRevenueListener(this);
+            ad.setListener(adCallbacks);
+            ad.setRevenueListener(adCallbacks);
             rewardedAds.put(adUnitId, ad);
         }
         return ad;
     }
 
-    // MaxAdListener
+    private final class AdCallbacks implements
+            MaxAdListener,
+            MaxRewardedAdListener,
+            MaxAdRevenueListener {
+        // MaxAdListener
 
-    @Override
-    public void onAdLoaded(@NonNull MaxAd ad) {
-        MaxAdFormat format = ad.getFormat();
-        if (format == MaxAdFormat.INTERSTITIAL) {
-            sendEvent("OnInterstitialLoadedEvent", adMap(ad));
-        } else if (format == MaxAdFormat.REWARDED) {
-            sendEvent("OnRewardedAdLoadedEvent", adMap(ad));
+        @Override
+        public void onAdLoaded(@NonNull MaxAd ad) {
+            MaxAdFormat format = ad.getFormat();
+            if (format == MaxAdFormat.INTERSTITIAL) {
+                sendEvent("OnInterstitialLoadedEvent", adMap(ad));
+            } else if (format == MaxAdFormat.REWARDED) {
+                sendEvent("OnRewardedAdLoadedEvent", adMap(ad));
+            }
         }
-    }
 
-    @Override
-    public void onAdLoadFailed(@NonNull String adUnitId, @NonNull MaxError error) {
-        Map<String, Object> body = errorMap(adUnitId, error);
-        if (interstitials.containsKey(adUnitId)) {
-            sendEvent("OnInterstitialLoadFailedEvent", body);
-        } else if (rewardedAds.containsKey(adUnitId)) {
-            sendEvent("OnRewardedAdLoadFailedEvent", body);
+        @Override
+        public void onAdLoadFailed(@NonNull String adUnitId, @NonNull MaxError error) {
+            Map<String, Object> body = errorMap(adUnitId, error);
+            if (interstitials.containsKey(adUnitId)) {
+                sendEvent("OnInterstitialLoadFailedEvent", body);
+            } else if (rewardedAds.containsKey(adUnitId)) {
+                sendEvent("OnRewardedAdLoadFailedEvent", body);
+            }
         }
-    }
 
-    @Override
-    public void onAdDisplayed(@NonNull MaxAd ad) {
-        MaxAdFormat format = ad.getFormat();
-        if (format == MaxAdFormat.INTERSTITIAL) {
-            sendEvent("OnInterstitialDisplayedEvent", adMap(ad));
-        } else if (format == MaxAdFormat.REWARDED) {
-            sendEvent("OnRewardedAdDisplayedEvent", adMap(ad));
+        @Override
+        public void onAdDisplayed(@NonNull MaxAd ad) {
+            MaxAdFormat format = ad.getFormat();
+            if (format == MaxAdFormat.INTERSTITIAL) {
+                sendEvent("OnInterstitialDisplayedEvent", adMap(ad));
+            } else if (format == MaxAdFormat.REWARDED) {
+                sendEvent("OnRewardedAdDisplayedEvent", adMap(ad));
+            }
         }
-    }
 
-    @Override
-    public void onAdDisplayFailed(@NonNull MaxAd ad, @NonNull MaxError error) {
-        Map<String, Object> body = new HashMap<>(2);
-        body.put("ad", adMap(ad));
-        body.put("error", errorMap(ad.getAdUnitId(), error));
+        @Override
+        public void onAdDisplayFailed(@NonNull MaxAd ad, @NonNull MaxError error) {
+            Map<String, Object> body = new HashMap<>(2);
+            body.put("ad", adMap(ad));
+            body.put("error", errorMap(ad.getAdUnitId(), error));
 
-        MaxAdFormat format = ad.getFormat();
-        if (format == MaxAdFormat.INTERSTITIAL) {
-            sendEvent("OnInterstitialAdFailedToDisplayEvent", body);
-        } else if (format == MaxAdFormat.REWARDED) {
-            sendEvent("OnRewardedAdFailedToDisplayEvent", body);
+            MaxAdFormat format = ad.getFormat();
+            if (format == MaxAdFormat.INTERSTITIAL) {
+                sendEvent("OnInterstitialAdFailedToDisplayEvent", body);
+            } else if (format == MaxAdFormat.REWARDED) {
+                sendEvent("OnRewardedAdFailedToDisplayEvent", body);
+            }
         }
-    }
 
-    @Override
-    public void onAdClicked(@NonNull MaxAd ad) {
-        MaxAdFormat format = ad.getFormat();
-        if (format == MaxAdFormat.INTERSTITIAL) {
-            sendEvent("OnInterstitialClickedEvent", adMap(ad));
-        } else if (format == MaxAdFormat.REWARDED) {
-            sendEvent("OnRewardedAdClickedEvent", adMap(ad));
+        @Override
+        public void onAdClicked(@NonNull MaxAd ad) {
+            MaxAdFormat format = ad.getFormat();
+            if (format == MaxAdFormat.INTERSTITIAL) {
+                sendEvent("OnInterstitialClickedEvent", adMap(ad));
+            } else if (format == MaxAdFormat.REWARDED) {
+                sendEvent("OnRewardedAdClickedEvent", adMap(ad));
+            }
         }
-    }
 
-    @Override
-    public void onAdHidden(@NonNull MaxAd ad) {
-        MaxAdFormat format = ad.getFormat();
-        if (format == MaxAdFormat.INTERSTITIAL) {
-            sendEvent("OnInterstitialHiddenEvent", adMap(ad));
-        } else if (format == MaxAdFormat.REWARDED) {
-            sendEvent("OnRewardedAdHiddenEvent", adMap(ad));
+        @Override
+        public void onAdHidden(@NonNull MaxAd ad) {
+            MaxAdFormat format = ad.getFormat();
+            if (format == MaxAdFormat.INTERSTITIAL) {
+                sendEvent("OnInterstitialHiddenEvent", adMap(ad));
+            } else if (format == MaxAdFormat.REWARDED) {
+                sendEvent("OnRewardedAdHiddenEvent", adMap(ad));
+            }
         }
-    }
 
-    // MaxRewardedAdListener
+        // MaxRewardedAdListener
 
-    @Override
-    public void onUserRewarded(@NonNull MaxAd ad, @NonNull MaxReward reward) {
-        if (ad.getFormat() != MaxAdFormat.REWARDED) {
-            return;
+        @Override
+        public void onUserRewarded(@NonNull MaxAd ad, @NonNull MaxReward reward) {
+            if (ad.getFormat() != MaxAdFormat.REWARDED) {
+                return;
+            }
+            Map<String, Object> body = adMap(ad);
+            body.put("rewardAmount", reward.getAmount());
+            body.put("rewardLabel", reward.getLabel() != null ? reward.getLabel() : "");
+            sendEvent("OnRewardedAdReceivedRewardEvent", body);
         }
-        Map<String, Object> body = adMap(ad);
-        body.put("rewardAmount", reward.getAmount());
-        body.put("rewardLabel", reward.getLabel() != null ? reward.getLabel() : "");
-        sendEvent("OnRewardedAdReceivedRewardEvent", body);
-    }
 
-    // MaxAdRevenueListener
+        // MaxAdRevenueListener
 
-    @Override
-    public void onAdRevenuePaid(@NonNull MaxAd ad) {
-        MaxAdFormat format = ad.getFormat();
-        if (format == MaxAdFormat.INTERSTITIAL) {
-            sendEvent("OnInterstitialAdRevenuePaid", adMap(ad));
-        } else if (format == MaxAdFormat.REWARDED) {
-            sendEvent("OnRewardedAdRevenuePaid", adMap(ad));
+        @Override
+        public void onAdRevenuePaid(@NonNull MaxAd ad) {
+            MaxAdFormat format = ad.getFormat();
+            if (format == MaxAdFormat.INTERSTITIAL) {
+                sendEvent("OnInterstitialAdRevenuePaid", adMap(ad));
+            } else if (format == MaxAdFormat.REWARDED) {
+                sendEvent("OnRewardedAdRevenuePaid", adMap(ad));
+            }
         }
     }
 
