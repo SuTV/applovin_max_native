@@ -33,6 +33,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import io.flutter.embedding.engine.plugins.FlutterPlugin;
 import io.flutter.embedding.engine.plugins.activity.ActivityAware;
@@ -72,7 +73,8 @@ public class ApplovinMaxNativePlugin implements
     @Override
     public void onAttachedToEngine(@NonNull FlutterPluginBinding binding) {
         applicationContext = binding.getApplicationContext();
-        sdk = AppLovinSdk.getInstance(applicationContext);
+        // Lazily obtain AppLovinSdk when Dart configures or initializes the SDK so cold-start
+        // MainActivity.onCreate() stays off AppLovin's eager initialization & GMS ad-id lookup.
         channel = new MethodChannel(binding.getBinaryMessenger(), CHANNEL_NAME);
         channel.setMethodCallHandler(this);
     }
@@ -83,6 +85,7 @@ public class ApplovinMaxNativePlugin implements
             channel.setMethodCallHandler(null);
             channel = null;
         }
+        applicationContext = null;
         pendingInitResults.clear();
         interstitials.clear();
         rewardedAds.clear();
@@ -109,8 +112,20 @@ public class ApplovinMaxNativePlugin implements
     }
 
     @Nullable
-    private Activity getCurrentActivity() {
-        return activityRef.get();
+    private Activity getActiveActivity() {
+        Activity activity = activityRef.get();
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
+            return null;
+        }
+        return activity;
+    }
+
+    @Nullable
+    private AppLovinSdk getOrCreateSdk() {
+        if (sdk == null && applicationContext != null) {
+            sdk = AppLovinSdk.getInstance(applicationContext);
+        }
+        return sdk;
     }
 
     @Override
@@ -166,33 +181,37 @@ public class ApplovinMaxNativePlugin implements
                 return;
 
             case "setUserId": {
-                if (sdk != null) {
+                AppLovinSdk currentSdk = getOrCreateSdk();
+                if (currentSdk != null) {
                     String userId = call.argument("value");
-                    sdk.getSettings().setUserIdentifier(userId);
+                    currentSdk.getSettings().setUserIdentifier(userId);
                 }
                 result.success(null);
                 return;
             }
             case "setMuted": {
-                if (sdk != null) {
+                AppLovinSdk currentSdk = getOrCreateSdk();
+                if (currentSdk != null) {
                     Boolean muted = call.argument("value");
-                    sdk.getSettings().setMuted(Boolean.TRUE.equals(muted));
+                    currentSdk.getSettings().setMuted(Boolean.TRUE.equals(muted));
                 }
                 result.success(null);
                 return;
             }
             case "setVerboseLogging": {
-                if (sdk != null) {
+                AppLovinSdk currentSdk = getOrCreateSdk();
+                if (currentSdk != null) {
                     Boolean enabled = call.argument("value");
-                    sdk.getSettings().setVerboseLogging(Boolean.TRUE.equals(enabled));
+                    currentSdk.getSettings().setVerboseLogging(Boolean.TRUE.equals(enabled));
                 }
                 result.success(null);
                 return;
             }
             case "setCreativeDebuggerEnabled": {
-                if (sdk != null) {
+                AppLovinSdk currentSdk = getOrCreateSdk();
+                if (currentSdk != null) {
                     Boolean enabled = call.argument("value");
-                    sdk.getSettings().setCreativeDebuggerEnabled(!Boolean.FALSE.equals(enabled));
+                    currentSdk.getSettings().setCreativeDebuggerEnabled(!Boolean.FALSE.equals(enabled));
                 }
                 result.success(null);
                 return;
@@ -215,27 +234,30 @@ public class ApplovinMaxNativePlugin implements
                     result.error("INVALID_ARGS", "Extra parameter key cannot be empty", null);
                     return;
                 }
-                if (sdk != null) {
+                AppLovinSdk currentSdk = getOrCreateSdk();
+                if (currentSdk != null) {
                     String value = call.argument("value");
-                    sdk.getSettings().setExtraParameter(key, value);
+                    currentSdk.getSettings().setExtraParameter(key, value);
                 }
                 result.success(null);
                 return;
             }
             case "setTermsAndPrivacyPolicyFlowEnabled": {
-                if (sdk != null) {
+                AppLovinSdk currentSdk = getOrCreateSdk();
+                if (currentSdk != null) {
                     Boolean enabled = call.argument("value");
-                    sdk.getSettings().getTermsAndPrivacyPolicyFlowSettings()
+                    currentSdk.getSettings().getTermsAndPrivacyPolicyFlowSettings()
                             .setEnabled(Boolean.TRUE.equals(enabled));
                 }
                 result.success(null);
                 return;
             }
             case "setPrivacyPolicyUrl": {
-                if (sdk != null) {
+                AppLovinSdk currentSdk = getOrCreateSdk();
+                if (currentSdk != null) {
                     String url = call.argument("value");
                     if (!TextUtils.isEmpty(url)) {
-                        sdk.getSettings().getTermsAndPrivacyPolicyFlowSettings()
+                        currentSdk.getSettings().getTermsAndPrivacyPolicyFlowSettings()
                                 .setPrivacyPolicyUri(Uri.parse(url));
                     }
                 }
@@ -243,10 +265,11 @@ public class ApplovinMaxNativePlugin implements
                 return;
             }
             case "setTermsOfServiceUrl": {
-                if (sdk != null) {
+                AppLovinSdk currentSdk = getOrCreateSdk();
+                if (currentSdk != null) {
                     String url = call.argument("value");
                     if (!TextUtils.isEmpty(url)) {
-                        sdk.getSettings().getTermsAndPrivacyPolicyFlowSettings()
+                        currentSdk.getSettings().getTermsAndPrivacyPolicyFlowSettings()
                                 .setTermsOfServiceUri(Uri.parse(url));
                     }
                 }
@@ -254,9 +277,10 @@ public class ApplovinMaxNativePlugin implements
                 return;
             }
             case "setConsentFlowDebugUserGeography": {
-                if (sdk != null) {
+                AppLovinSdk currentSdk = getOrCreateSdk();
+                if (currentSdk != null) {
                     String raw = call.argument("value");
-                    sdk.getSettings().getTermsAndPrivacyPolicyFlowSettings()
+                    currentSdk.getSettings().getTermsAndPrivacyPolicyFlowSettings()
                             .setDebugUserGeography(parseUserGeography(raw));
                 }
                 result.success(null);
@@ -275,26 +299,36 @@ public class ApplovinMaxNativePlugin implements
                     result.success(cmpErrorMap(1, "AppLovin SDK is not initialized.", -1, ""));
                     return;
                 }
-                Activity activity = getCurrentActivity();
+                Activity activity = getActiveActivity();
                 if (activity == null) {
                     result.success(cmpErrorMap(-1, "No active Android Activity.", -1, ""));
                     return;
                 }
-                sdk.getCmpService().showCmpForExistingUser(activity, (@Nullable AppLovinCmpError error) -> {
-                    mainHandler.post(() -> {
-                        if (error == null) {
-                            result.success(null);
-                        } else {
-                            int codeVal = error.getCode() != null ? error.getCode().getValue() : -1;
-                            result.success(cmpErrorMap(
-                                    codeVal,
-                                    error.getMessage(),
-                                    error.getCmpCode(),
-                                    error.getCmpMessage()
-                            ));
-                        }
+                AtomicBoolean replied = new AtomicBoolean(false);
+                try {
+                    sdk.getCmpService().showCmpForExistingUser(activity, (@Nullable AppLovinCmpError error) -> {
+                        mainHandler.post(() -> {
+                            if (!replied.compareAndSet(false, true)) {
+                                return;
+                            }
+                            if (error == null) {
+                                result.success(null);
+                            } else {
+                                int codeVal = error.getCode() != null ? error.getCode().getValue() : -1;
+                                result.success(cmpErrorMap(
+                                        codeVal,
+                                        error.getMessage(),
+                                        error.getCmpCode(),
+                                        error.getCmpMessage()
+                                ));
+                            }
+                        });
                     });
-                });
+                } catch (RuntimeException e) {
+                    if (replied.compareAndSet(false, true)) {
+                        result.success(cmpErrorMap(-1, e.getMessage(), -1, ""));
+                    }
+                }
                 return;
             }
             case "loadInterstitial": {
@@ -322,15 +356,19 @@ public class ApplovinMaxNativePlugin implements
                     result.error("INVALID_ARGS", "Missing ad_unit_id", null);
                     return;
                 }
-                Activity activity = getCurrentActivity();
+                Activity activity = getActiveActivity();
                 if (activity == null) {
                     result.error("NO_ACTIVITY", "Cannot show interstitial without an active Activity", null);
                     return;
                 }
                 String placement = call.argument("placement");
                 String customData = call.argument("custom_data");
-                retrieveInterstitial(adUnitId).showAd(placement, customData, activity);
-                result.success(null);
+                try {
+                    retrieveInterstitial(adUnitId).showAd(placement, customData, activity);
+                    result.success(null);
+                } catch (RuntimeException e) {
+                    result.error("SHOW_FAILED", e.getMessage(), null);
+                }
                 return;
             }
             case "setInterstitialExtraParameter": {
@@ -370,15 +408,19 @@ public class ApplovinMaxNativePlugin implements
                     result.error("INVALID_ARGS", "Missing ad_unit_id", null);
                     return;
                 }
-                Activity activity = getCurrentActivity();
+                Activity activity = getActiveActivity();
                 if (activity == null) {
                     result.error("NO_ACTIVITY", "Cannot show rewarded ad without an active Activity", null);
                     return;
                 }
                 String placement = call.argument("placement");
                 String customData = call.argument("custom_data");
-                retrieveRewardedAd(adUnitId).showAd(placement, customData, activity);
-                result.success(null);
+                try {
+                    retrieveRewardedAd(adUnitId).showAd(placement, customData, activity);
+                    result.success(null);
+                } catch (RuntimeException e) {
+                    result.error("SHOW_FAILED", e.getMessage(), null);
+                }
                 return;
             }
             case "setRewardedAdExtraParameter": {
@@ -404,13 +446,14 @@ public class ApplovinMaxNativePlugin implements
             result.error("INVALID_SDK_KEY", "AppLovin SDK key cannot be empty", null);
             return;
         }
-        if (sdk == null) {
+        AppLovinSdk currentSdk = getOrCreateSdk();
+        if (currentSdk == null) {
             result.error("NOT_ATTACHED", "Plugin is not attached to an engine", null);
             return;
         }
-        if (sdk.isInitialized()) {
+        if (currentSdk.isInitialized()) {
             result.success(configurationMap(
-                    cachedConfiguration != null ? cachedConfiguration : sdk.getConfiguration()
+                    cachedConfiguration != null ? cachedConfiguration : currentSdk.getConfiguration()
             ));
             return;
         }
@@ -434,7 +477,7 @@ public class ApplovinMaxNativePlugin implements
             pendingInitAdUnitIds = null;
         }
 
-        sdk.initialize(builder.build(), configuration -> mainHandler.post(() -> {
+        currentSdk.initialize(builder.build(), configuration -> mainHandler.post(() -> {
             isInitializing = false;
             cachedConfiguration = configuration;
             Map<String, Object> payload = configurationMap(configuration);
